@@ -1,0 +1,153 @@
+---
+title: "Tutorial 1.1 — Pseudorreplicação por simulação"
+subtitle: "Dia 1 · Delineamento experimental, coleta de dados e síntese de evidências em biologia comparada"
+lang: pt-BR
+format:
+  html:
+    toc: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+**Pré-requisitos:** R ≥ 4.3 com os pacotes `lme4`, `lmerTest` e `ggplot2` (o script `scripts/00_instalar_pacotes.R` instala tudo).
+
+```r
+# Instalação (uma única vez):
+# install.packages(c("lme4", "lmerTest", "ggplot2"))
+```
+
+## Objetivos de aprendizagem deste tutorial
+
+1. identificar a **unidade experimental** em um desenho com tratamento aplicado a grupos (tanques, câmaras, incubadoras);
+2. **mensurar**, por simulação, quanto a pseudorreplicação infla a taxa de falsos positivos;
+
+## Objetivos de aprendizagem sobre pseudoreplicação (NÃO incluídos nesta versão da disciplina)
+
+3. estimar o **efeito de delineamento** (*design effect*) e o tamanho amostral efetivo;
+4. decidir **onde alocar animais**: mais unidades experimentais ou mais subamostras;
+5. reconhecer quando o agrupamento deixa de ser problema e passa a ser vantagem (**blocagem**);
+6. reconhecer que **um controle compartilhado por vários tratamentos** também produz contrastes não independentes, e medir o efeito disso.
+
+## Cenário de hoje (Exercício)
+
+Queremos saber se a **aclimatação a uma temperatura mais alta** aumenta a tolerância ao calor (temperatura crítica máxima, *CTmax*, em °C) de peixes de pequeno porte. 
+O tratamento é aplicado ao **tanque**: todos os animais de um tanque recebem a mesma temperatura. 
+Em cada tanque medimos o CTmax de vários animais.
+
+::: {.callout-note}
+O cenário (simulado) serve para ilustrar uma lógica comum, i.e. a mesma estrutura aparece com incubadoras e ovos, gaiolas e camundongos, parcelas e plantas, ninhadas e filhotes, ou indivíduos e medidas repetidas.
+:::
+
+Neste tutorial, o **efeito verdadeiro será zero** na maior parte das simulações. Assim, todo resultado "significativo" é um falso positivo e conseguimos "identificá-los".
+
+```{r}
+library(lme4)
+library(lmerTest)   # acrescenta p-valores (Satterthwaite) aos modelos do lme4
+library(ggplot2)
+
+set.seed(2026)      # semente: torna os resultados reprodutíveis
+nsim <- 500         # nº de experimentos simulados (suba para 2000 em casa ou se seu computador é power)
+```
+
+## Parte 1 — Um experimento simulado, três análises
+
+Tamanho do efeito (quanto tratamento muda tolerância térmica máxima, CTMax), réplica e variâncua
+A função abaixo gera um experimento. 
+Leia os argumentos com atenção: eles descrevem a **estrutura** dos dados.
+
+```{r}
+simular_experimento <- function(n_tanques = 3,    # tanques POR tratamento
+                                n_ind     = 10,   # animais POR tanque
+                                efeito    = 1,    # diferença verdadeira entre tratamentos (°C)
+                                dp_tanque = 1.0,  # DP entre tanques (amostra de CTMax em °C): variação "de tanque" (não temos clones)
+                                dp_ind    = 2.0,  # DP entre animais do mesmo tanque (°C)
+                                media     = 40) { # CTmax médio do tratamento controle (°C)
+  tratamento_do_tanque <- rep(c("controle", "aquecido"), each = n_tanques)
+  efeito_tanque        <- rnorm(2 * n_tanques, mean = 0, sd = dp_tanque)
+
+  dados <- data.frame(
+    tanque     = factor(rep(paste0("T", seq_len(2 * n_tanques)), each = n_ind)),
+    tratamento = factor(rep(tratamento_do_tanque, each = n_ind),
+                        levels = c("controle", "aquecido"))
+  )
+  dados$ctmax <- media +
+    efeito * (dados$tratamento == "aquecido") +   # efeito do tratamento
+    rep(efeito_tanque, each = n_ind) +            # efeito compartilhado pelo tanque
+    rnorm(nrow(dados), mean = 0, sd = dp_ind)     # variação entre animais
+  dados
+}
+
+d <- simular_experimento()
+head(d, 12)
+table(d$tanque, d$tratamento)
+```
+
+**Pergunta 1.** Quantos animais há no total? Quantas unidades experimentais independentes? Qual é a diferença entre as duas contagens?
+
+Temos formas de analisar **os mesmos dados**. 
+Vamos escrever uma função auxiliar que ajusta o modelo misto sem imprimir avisos de ajuste "singular" (comuns quando a variação entre tanques simulada é muito pequena; em dados reais, **leia esses avisos**):
+
+```{r}
+ajustar_misto <- function(formula, data) {
+  suppressWarnings(suppressMessages(lmer(formula, data = data)))
+}
+
+analisar <- function(dados) {
+  # A) ERRADA: trata cada animal como réplica independente
+  p_A <- summary(lm(ctmax ~ tratamento, data = dados))$coefficients[2, 4]
+
+  # B) Agrega: uma média por tanque; a unidade de análise é o tanque 
+  medias <- aggregate(ctmax ~ tanque + tratamento, data = dados, FUN = mean) 
+  p_B <- t.test(ctmax ~ tratamento, data = medias, var.equal = TRUE)$p.value
+
+   #C) Modelo misto: animais dentro de tanques 
+  m   <- ajustar_misto(ctmax ~ tratamento + (1 | tanque), dados)
+  p_C <- summary(m)$coefficients["tratamentoaquecido", "Pr(>|t|)"]
+
+  #c(`A_animais` = p_A, `B_medias_tanque` = p_B)
+  c(`A_animais` = p_A, `B_medias_tanque` = p_B, `C_modelo_misto` = p_C)
+}
+
+round(analisar(d), 3)
+```
+
+**Exercício.** Repita as duas últimas linhas do bloco anterior algumas vezes (`d <- simular_experimento(); round(analisar(d), 3)`). 
+O efeito verdadeiro é zero.  O que você observa em A, B e C ?
+Mude o efeito para 1.  O que acontece? 
+Agora mude os outros parâmetros até você achar diferença entre as duas análises (unidade/réplica: individuo vs tanque)
+
+
+## Parte 2 — Taxa de falsos positivos
+
+
+## Link para o Dia 4
+Na página *Complex non-independence*, o professor visitante chama isso de **controle compartilhado** e mostra como informar essa correlação ao modelo de meta-análise (coluna `comparison_ID`, matriz de variâncias e covariâncias), em vez de assumir ("fingir") independência. Solução para o problema: reconhecer o padrão e **registrá-lo**.
+:::
+
+## Resumo do tutorial
+
+| Ideia | Consequência prática |
+|---|---|
+| A unidade de réplica é a menor unidade **atribuída de forma independente** a um tratamento | Conte tanques, câmaras e incubadoras, não animais |
+| Tratar subamostras como réplicas infla falsos positivos | A análise A "enxerga" mais informação do que existe |
+
+
+| 1. DISCUSSAO ESPECIFICA DO EXERCÍCIO | 
+| Quando efeito é zero (0), você rejeita a H0 (hipótese nula) com a pseudoréplica (i.e.vc acha efeito quando não existe), achando que vc tem mais informação do que vc tem (porque as amostras não são independentes, i.e. os indivíduos; os tanques sim, são independentes)|
+| Quando você coloca o efeito de 1°C e apenas a análise de pseudoréplica encontra efeito (rejeita H0), aconteceu o mesmo problema; mas a análise correta não acha porque o efeito é pequeno diante da variação que você tem entre tanques. Uma maneira de melhorar o delineamento é aumentar a unidade certa (pontos independentes). O efeito de 1°C é pequeno, pois se, ao acaso, vc encontra diferença entre tanques de 4°C (CTMax amostradas), o efeito achado pode ser interpretado como não é biologicamente significativo (porque é menor do que indivíduos naturalmente variam). Isso pode acontecer por várias razões: fatores que nao entraram na análise, p.ex. variação na massa corpórea entre tanques) |
+| Uma coisa é a análise estatistica encontrar diferença; outra coisa é a diferença na natureza ser relevante |  
+**Pergunta.** Por que variaria CTmax entre tanques ? 
+
+## Leituras
+
+- Hurlbert, S. H. (1984). Pseudoreplication and the design of ecological field experiments. *Ecological Monographs*, 54, 187–211.
+- Schielzeth, H., & Nakagawa, S. (2013). Nested by design: model fitting and interpretation in a mixed model era. *Methods in Ecology and Evolution*, 4, 14–24.
+- Noble, D. W. A., Lagisz, M., O'Dea, R. E., & Nakagawa, S. (2017). Nonindependence and sensitivity analyses in ecological and evolutionary meta-analyses. *Molecular Ecology*, 26, 2410–2425.
+- Lazic, S. E., Clarke-Williams, C. J., & Munafò, M. R. (2018). What exactly is "N" in cell culture and animal experiments? *PLoS Biology*, 16, e2005282.
+- Colegrave, N., & Ruxton, G. D. (2018). Using biological insight and pragmatism when thinking about pseudoreplication. *Trends in Ecology & Evolution*, 33, 28–35.
+
+```{r}
+sessionInfo()
+```
