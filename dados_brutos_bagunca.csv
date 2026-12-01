@@ -1,0 +1,53 @@
+Experimento aclimatação - peixes (Ana) - versão final v3;;;;;;;;;
+;;;;;;;;;
+ID Animal;População;Trat.;Data do ensaio;Massa (g);CTmax (°C);Vel 1 (cm/s);Vel 2 (cm/s);Vel 3 (cm/s);Obs.
+A001;Rib. Preto;controle;12/03/2026;10,3;39,6;38,0;41,2;38,8;obs: João
+A002;Pirassununga ;controle ;13/03/2026;13,6;38,8;45,9;x;49,4;
+A003;rib preto;Aclimatado 28°C;13/03/2026;7.8;40,5;32,8;33,7;;animal agitado
+A004;Pirassununga;controle ;19/03/2026;9,9;37,8 °C;38,2;41,5;37,0;
+A005;PIRASSUNUNGA;Controle;18/03/2026;9,7;39,1;47,6;x;46,3;
+A006;Itirapina ;aclimatado 28 °C;19/03/2026;6,6;x;x;x;x;morreu antes do ensaio
+A007;Rib. Preto;controle;2026-03-18;12,1;39,4 °C;-;31,8;x;
+A008;Pirassununga;Controle;09/03/2026;12,6;39,4;43,3;43,4;38,9;
+A009;Itirapina;Aclim. 28;13/03/2026;11,0;93,0;48,4;-;47,1;
+A010;Ribeirão Preto;controle ;2026-03-14;14,5;40,5 °C;40.1;44,0;45,2;
+A011;PIRASSUNUNGA;aclimatado 28 °C;18/03/2026;10,0;39,5;36,5;40.2;36,1;
+A012;Itirapina;controle;2026-03-15;8,5;38.5;38,9;30,8;36,1;
+A013;PIRASSUNUNGA;controle;18/03/2026;13,4;39.7;38.4;38,9;37,4;
+A014;Itirapina;aclimatado 28 °C;17/03/2026;9.8;38,5 °C;35,2;35,1;26,2;
+A015;Pirassununga;aclimatado 28 °C;20/03/2026;17,2;39,5 °C;51.0;51,9;;obs: Ana
+A016;Itirapina;controle;20/03/2026;10,8;37,3;36,7;40,6;35,3;
+A017;Itirapina ;controle;20/03/2026;14,1;37,1;x;47.8;50.7;
+A017;Itirapina ;controle;20/03/2026;14,1;37,1;x;47.8;50.7;
+A018;Ribeirão Preto;Controle;10/03/2026;13000 mg;39,6 °C;42,8;x;43,4;
+A019;Pirassununga;aclimatado 28 °C;13/03/2026;9,9;40.3;31,9;31,3;34,5;
+A020;Ribeirão Preto;Aclimatado 28°C;09/03/2026;17.8;41,7;;55.4;57.6;obs: João
+A021;itirapina;Aclimatado 28°C;2026-03-19;n/d;40,1;36.5;;30.0;termômetro trocado
+A022;Itirapina;aclim28;16/03/2026;12,3;38,6;34,9;38,1;42,7;
+A023;ITIRAPINA;Aclimatado 28°C;10/03/2026;n/d;40.6;33,5;x;36,0;obs: João
+A024;Ribeirao Preto;Controle;14/03/2026;14.2 g;39,1;50,3;49,5;53,0;
+A025;Ribeirao Preto;Controle;11/03/2026;12300 mg;39,6;39,5;42,9;37,4;
+A026;Ribeirão Preto;aclimatado 28 °C;20/03/2026;5,7;40.2;x;31,4;29,4;
+A027;Ribeirão Preto;aclimatado 28 °C;11/03/2026;12,9;40,6;27,7;35,7;35,4;termômetro trocado
+A028;Itirapina;Controle;16/03/2026;10,9;38,2;x;41,5;40,3;
+A029;itirapina;controle;17/03/2026;12600 mg;38,2;39,5;37,3;-;
+A030;PIRASSUNUNGA;aclimatado 28 °C;15/03/2026;-;39,9;;36,5;41,5;
+A031;Pirassununga ;Controle;14/03/2026;17000 mg;x;x;x;x;morreu antes do ensaio
+A032;pirassununga;aclimatado 28 °C;14/03/2026;10,0;39,5;40.5;40,9;38,5;
+A033;itirapina;controle;16/03/2026;16,6;37,9;43,2;42,3;42,7;obs: João
+A034;Itirapina;CTRL;2026-03-18;13,1 g;37,0;45,8;46.6;42,7;
+A035;pirassununga;controle;13/03/2026;15.6 g;38,5 °C;37,1;46.8;41,3;obs: João
+A036;rib preto;Controle;2026-03-15;15,1;39,2;49,8;x;51.2;obs: Ana
+A037;Ribeirão Preto;controle;2026-03-17;14,4 g;41,5;54.5;50,3;54,3;
+A038;Pirassununga;Controle;18/03/2026;9,2;37,7;29,9;;32,1;
+A039;rib preto;aclimatado 28 °C;19/03/2026;11,7;40.8;x;42,9;47,2;animal agitado
+A040;pirassununga;aclimatado 28 °C;20/03/2026;14,0;38,9;46,0;45,7;47,4;
+A041;Itirapina;aclimatado 28 °C;18/03/2026;9,5 g;38.2;37,7;39,4;46,1;
+A042;Itirapina;aclim28;19/03/2026;999;39,3;39,2;-;36.0;
+A043;Itirapina;controle;19/03/2026;-3,2;37.5;50.7;50,6;51,5;
+A044;Ribeirão Preto;Aclimatado 28°C;2026-03-15;14,5;40,8;33,7;30,5;38.1;termômetro trocado
+A045;Pirassununga;aclim28;09/03/2026;13.5;39,6;x;54,1;53,7;termômetro trocado
+A046;Ribeirão Preto;aclimatado 28 °C;14/03/2026;9,6;40,2;;-;44,6;obs: João
+A047;Pirassununga;aclimatado 28 °C;2026-03-12;9,1 g;38,4;;x;32,6;
+A048;Rib. Preto;aclimatado 28 °C;20/03/2026;17.5;;39.8;40.9;43,5;
+Média;;;;12,3;39,8;;;;
