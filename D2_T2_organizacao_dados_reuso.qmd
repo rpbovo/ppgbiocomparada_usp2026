@@ -1,0 +1,536 @@
+---
+title: "Tutorial 2.2 — Da planilha bagunçada ao banco de dados reutilizável"
+subtitle: "Dia 2 · Delineamento experimental, coleta de dados e síntese de evidências em biologia comparada"
+lang: pt-BR
+format:
+  html:
+    toc: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+**Duração sugerida:** 75 min (Partes 1–9).
+**Pré-requisitos:** R ≥ 4.3 com o pacote `tidyverse` (inclui `readr`, `dplyr`, `tidyr`, `stringr`, `lubridate`, `ggplot2`) e `stringi` (instalado junto com o `stringr`). O bônus da Parte 7c usa `metafor`, que o script `scripts/00_instalar_pacotes.R` já instala.
+**Arquivo de apoio:** `dados_brutos_bagunca.csv` (na mesma pasta deste tutorial).
+
+```r
+# Instalação (uma única vez):
+# install.packages("tidyverse")
+```
+
+## Objetivos de aprendizagem
+
+Ao final deste tutorial você será capaz de:
+
+1. **diagnosticar** os problemas de uma planilha de coleta real (formatos, unidades, ausentes, erros);
+2. escrever um **script de limpeza** que preserve o dado bruto, documente cada decisão e possa ser rodado de novo;
+3. organizar os dados em **formato "arrumado"** (uma linha por observação, uma coluna por variável) e em **tabelas relacionadas** (animais e tentativas);
+4. **validar** o banco com testes automáticos e **sinalizar** (não apagar) valores suspeitos;
+5. produzir o **conjunto mínimo para reuso**: dado limpo, dicionário de dados, tabela-resumo (n, média, DP) e arquivo README;
+6. escrever a **tabela de extração** no formato da planilha do professor visitante (uma linha por comparação, com média, DP e *n* de cada grupo) e **checá-la** automaticamente.
+
+::: {.callout-note}
+Os dados são **fictícios**: um experimento de aclimatação em peixes de três populações, com CTmax (°C), massa (g) e velocidade de natação em 3 tentativas. 
+A planilha foi "bagunçada" de propósito com problemas comuns em planilhas de laboratório.
+:::
+
+## Parte 1 — Olhar antes de mexer
+
+**Regra de ouro:** o arquivo bruto **nunca é editado**. 
+Toda correção acontece no script, de modo que qualquer pessoa pode ver o que foi feito e refazer.
+
+```{r}
+library(tidyverse)
+
+arquivo <- "dados_brutos_bagunca.csv"
+cat(readLines(arquivo, n = 8, encoding = "UTF-8"), sep = "\n")
+```
+
+**Exercício 1 (5 min, em duplas).** Antes de ler o código a seguir, liste **tudo** o que você enxerga de problemático nas primeiras linhas. Abra o arquivo inteiro em um editor de texto e acrescente os problemas que aparecem mais abaixo 
+(final do arquivo, linhas repetidas, valores impossíveis). 
+Compare a sua lista com a do gabarito no fim da Parte 1.
+
+```{r}
+# Lemos TODAS as colunas como texto ("c"), para que o R não "adivinhe" tipos.
+# skip = 2 pula o título e a linha em branco; os nomes originais ficam intactos.
+bruto <- read_delim(arquivo, delim = ";", skip = 2,
+                    col_types = cols(.default = col_character()),
+                    locale = locale(encoding = "UTF-8"),
+                    trim_ws = FALSE, show_col_types = FALSE)
+glimpse(bruto)
+tail(bruto, 3)
+```
+
+::: {.callout-tip collapse="true"}
+## Gabarito do diagnóstico (abra depois de fazer o exercício)
+1. Linhas de **título** e **em branco** antes do cabeçalho; linha **"Média"** no final (resumo misturado com dados).
+2. **Nomes de colunas** com espaços, acentos e parênteses.
+3. **Categorias** escritas de várias formas (população: `Rib. Preto`, `rib preto`, `Ribeirao Preto`, espaços sobrando; tratamento: `CTRL`, `Controle`, `aclim28`, `Aclimatado 28°C`).
+4. **Datas** em dois formatos (`12/03/2026` e `2026-03-18`).
+5. **Números** com vírgula e com ponto decimal; **unidades dentro das células** (`g`, `mg`, `°C`); massa em **g e em mg**.
+6. **Ausentes** codificados de várias formas (`x`, `-`, `n/d`, vazio) com **significados diferentes** (animal morreu × não registrado).
+7. **Valores impossíveis**: massa negativa, massa `999`, CTmax de `93`.
+8. Uma **linha duplicada**.
+9. Informação importante em **texto livre** (`obs: Ana`, `termômetro trocado`).
+10. Três medidas de velocidade em **colunas** (`Vel 1`, `Vel 2`, `Vel 3`), em vez de uma coluna de tentativas.
+:::
+
+## Parte 2 — Nomes e estrutura
+
+```{r}
+limpar_nomes <- function(x) {
+  x <- stringi::stri_trans_general(x, "Latin-ASCII")   # tira acentos
+  x <- str_to_lower(x)
+  x <- str_replace_all(x, "[^a-z0-9]+", "_")           # tudo que não é letra/número vira "_"
+  str_remove_all(x, "^_|_$")
+}
+
+names(bruto)
+names(bruto) <- limpar_nomes(names(bruto))
+names(bruto)
+```
+
+Agora vamos **renomear** para nomes curtos e consistentes, remover as linhas que não são animais (o resumo "Média") e as **duplicatas exatas**.
+
+```{r}
+d <- bruto |>
+  rename(id = id_animal, populacao_bruto = populacao, tratamento_bruto = trat,
+         data_bruta = data_do_ensaio, massa_bruta = massa_g, ctmax_bruto = ctmax_c,
+         vel1_bruta = vel_1_cm_s, vel2_bruta = vel_2_cm_s, vel3_bruta = vel_3_cm_s,
+         obs_livre = obs) |>
+  filter(str_detect(id, "^A[0-9]{3}$"))        # mantém só linhas com ID de animal válido
+
+cat("Linhas lidas:", nrow(bruto), "| linhas de animais:", nrow(d), "\n")
+
+duplicadas <- d |> filter(duplicated(across(everything())))
+duplicadas                                       # inspecione ANTES de remover
+d <- d |> distinct()
+cat("Animais após remover duplicata exata:", nrow(d), "\n")
+```
+
+## Parte 3 — Padronizar categorias, datas e números
+
+### 3a. Categorias
+
+```{r}
+normalizar <- function(x) str_to_lower(stringi::stri_trans_general(str_squish(x), "Latin-ASCII"))
+
+d <- d |>
+  mutate(
+    populacao = case_when(
+      str_detect(normalizar(populacao_bruto), "^rib")     ~ "Ribeirão Preto",
+      str_detect(normalizar(populacao_bruto), "^pirass")  ~ "Pirassununga",
+      str_detect(normalizar(populacao_bruto), "^itirap")  ~ "Itirapina"),
+    tratamento = case_when(
+      str_detect(normalizar(tratamento_bruto), "^(ctrl|controle)") ~ "controle",
+      str_detect(normalizar(tratamento_bruto), "^aclim")           ~ "aclimatado_28C")
+  )
+
+# Nunca deixe um "não reconhecido" passar em silêncio:
+stopifnot(!anyNA(d$populacao), !anyNA(d$tratamento))
+count(d, populacao, tratamento)
+```
+
+### 3b. Datas
+
+```{r}
+d <- d |>
+  mutate(data_ensaio = as.Date(parse_date_time(data_bruta, orders = c("dmy", "ymd"), quiet = TRUE)))
+
+stopifnot(!anyNA(d$data_ensaio))
+range(d$data_ensaio)
+```
+
+::: {.callout-warning}
+Datas como `03/04/2026` são **ambíguas** (3 de abril ou 4 de março?). 
+Aqui todas as datas em formato com barras estão em dia/mês/ano. 
+Em planilhas reais, confirme com quem digitou. **Sempre grave datas em ISO 8601** (`2026-03-18`).
+:::
+
+### 3c. Números com vírgula, unidade e código de ausente
+
+```{r}
+para_numero <- function(x) {
+  x <- str_squish(x)
+  ausente <- is.na(x) | x %in% c("", "x", "-", "n/d")
+  em_mg   <- !ausente & str_detect(x, "mg$")
+  v <- suppressWarnings(as.numeric(str_replace(str_remove_all(x, "[^0-9,.-]"), ",", ".")))
+  v[ausente] <- NA_real_
+  v[em_mg]   <- v[em_mg] / 1000            # mg -> g
+  v
+}
+
+d <- d |>
+  mutate(massa_g_lida = para_numero(massa_bruta),
+         ctmax_C_lido = para_numero(ctmax_bruto),
+         across(c(vel1_bruta, vel2_bruta, vel3_bruta), para_numero, .names = "{.col}_num"))
+
+summary(d[, c("massa_g_lida", "ctmax_C_lido")])
+```
+
+O resumo já denuncia valores impossíveis (massa **negativa** e de **999 g**; CTmax de **93 °C**). **Não apague**: sinalize. Criamos colunas de **qualidade** com o motivo, mantendo o valor original em `*_bruto`.
+
+```{r}
+# Faixas plausíveis, definidas ANTES de olhar os dados, a partir da biologia do sistema
+faixa_massa  <- c(1, 60)       # g
+faixa_ctmax  <- c(30, 48)      # °C
+
+d <- d |>
+  mutate(
+    morreu = str_detect(str_to_lower(coalesce(obs_livre, "")), "morreu"),
+    massa_g = if_else(massa_g_lida >= faixa_massa[1] & massa_g_lida <= faixa_massa[2],
+                      massa_g_lida, NA_real_),
+    massa_qualidade = case_when(
+      !is.na(massa_g)           ~ "ok",
+      is.na(massa_g_lida)       ~ "ausente",
+      TRUE                      ~ "valor_impossivel"),
+    ctmax_C = if_else(ctmax_C_lido >= faixa_ctmax[1] & ctmax_C_lido <= faixa_ctmax[2],
+                      ctmax_C_lido, NA_real_),
+    ctmax_qualidade = case_when(
+      !is.na(ctmax_C)                 ~ "ok",
+      morreu                          ~ "ausente_animal_morreu",
+      is.na(ctmax_C_lido)             ~ "ausente_nao_registrado",
+      TRUE                            ~ "valor_impossivel")
+  )
+
+d |> count(massa_qualidade)
+d |> count(ctmax_qualidade)
+d |> filter(massa_qualidade == "valor_impossivel" | ctmax_qualidade == "valor_impossivel") |>
+  select(id, massa_bruta, ctmax_bruto, obs_livre)
+```
+
+::: {.callout-important}
+## Exercício 2
+1. Por que é importante diferenciar `ausente_animal_morreu` de `ausente_nao_registrado`? Que consequência tem para a **análise** (e para o viés de sobrevivência)?
+2. Os valores impossíveis podem ser **erros de digitação** (por exemplo, `93,0` em vez de `39,0`). Você corrigiria no script? Em que condições? O que você faria **antes** (dica: caderno de campo, guia original) e como registraria a decisão?
+3. As faixas plausíveis foram definidas **antes** de olhar os dados. Por que isso importa? (Dica: pense em "escolher os limites depois de ver os resultados".)
+:::
+
+## Parte 4 — Tabelas relacionadas: animais e tentativas
+
+Cada animal tem **uma** massa e **um** CTmax, mas **três** tentativas de velocidade. Misturar os dois níveis na mesma tabela (`vel1`, `vel2`, `vel3`) é conveniente para digitar, mas ruim para analisar (a unidade de medida é a **tentativa**) e para reutilizar. A solução é manter **duas tabelas ligadas pela chave `id`**.
+
+```{r}
+animais <- d |>
+  select(id, populacao, tratamento, data_ensaio, massa_g, massa_qualidade,
+         ctmax_C, ctmax_qualidade, obs_livre) |>
+  arrange(id)
+
+tentativas <- d |>
+  select(id, vel1 = vel1_bruta_num, vel2 = vel2_bruta_num, vel3 = vel3_bruta_num) |>
+  pivot_longer(starts_with("vel"), names_to = "tentativa", values_to = "velocidade_cm_s",
+               names_prefix = "vel") |>
+  mutate(tentativa = as.integer(tentativa),
+         velocidade_qualidade = case_when(
+           !is.na(velocidade_cm_s) ~ "ok",
+           id %in% animais$id[animais$ctmax_qualidade == "ausente_animal_morreu"] ~ "ausente_animal_morreu",
+           TRUE ~ "ausente_nao_registrado")) |>
+  arrange(id, tentativa)
+
+dim(animais); dim(tentativas)
+head(tentativas, 6)
+```
+
+::: {.callout-tip}
+O formato longo **registra todas as tentativas** (e não apenas a "melhor"), como discutimos no Tutorial 2.1: quem reutilizar os dados poderá calcular a média, o máximo ou ajustar um modelo com o indivíduo como efeito aleatório. 
+Com **uma linha por observação**, essas operações são simples.
+:::
+
+## Parte 5 — Validação automática
+
+Testes escritos como código dizem se o banco está íntegro e permitem **refazer a checagem** quando os dados mudarem.
+
+```{r}
+validar <- function(animais, tentativas) {
+  testes <- tribble(
+    ~teste,                                          ~passou,
+    "IDs de animais únicos",                         !anyDuplicated(animais$id),
+    "Toda tentativa pertence a um animal existente", all(tentativas$id %in% animais$id),
+    "3 tentativas por animal",                       all(count(tentativas, id)$n == 3),
+    "Populações dentro do esperado",                 all(animais$populacao %in% c("Ribeirão Preto", "Pirassununga", "Itirapina")),
+    "Tratamentos dentro do esperado",                all(animais$tratamento %in% c("controle", "aclimatado_28C")),
+    "Desenho balanceado (8 animais por grupo)",      all(count(animais, populacao, tratamento)$n == 8),
+    "Massa dentro da faixa (quando presente)",       all(animais$massa_g >= 1 & animais$massa_g <= 60, na.rm = TRUE),
+    "CTmax dentro da faixa (quando presente)",       all(animais$ctmax_C >= 30 & animais$ctmax_C <= 48, na.rm = TRUE),
+    "Datas dentro do período do experimento",        all(animais$data_ensaio >= as.Date("2026-03-09") & animais$data_ensaio <= as.Date("2026-03-20")),
+    "Nenhuma velocidade negativa",                   all(tentativas$velocidade_cm_s >= 0, na.rm = TRUE)
+  )
+  print(testes)
+  stopifnot(all(testes$passou))
+  invisible(TRUE)
+}
+validar(animais, tentativas)
+```
+
+**Exercício 3.** Crie **dois novos testes** que façam sentido para o seu próprio banco de dados (por exemplo, "nenhum animal foi testado antes de ser coletado" ou "a temperatura de ensaio está entre 20 e 35 °C").
+
+## Parte 6 — Olhar os dados antes de resumir
+
+```{r}
+#| fig-height: 3.8
+ggplot(animais, aes(populacao, ctmax_C, colour = tratamento)) +
+  geom_point(position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.6), size = 2, alpha = 0.8) +
+  scale_colour_manual(values = c(controle = "#2a78d6", aclimatado_28C = "#eb6834")) +
+  labs(x = NULL, y = "CTmax (°C)", colour = NULL) +
+  theme_minimal(base_size = 13)
+```
+
+Um gráfico simples, com **todos os pontos**, revela erros que um resumo esconde, mostra se os grupos têm o número de animais esperado e ajuda quem for reutilizar os dados a entender a variação.
+
+## Parte 7 — Tabela-resumo e tabela de extração
+
+O que alguém que **não tem acesso aos seus dados brutos** precisa para entender e reutilizar o resultado: 
+**n** (de animais com dado, por grupo), **média**, **desvio-padrão** e as **unidades**. 
+Atenção: o n é o número de animais **com a medida**, que pode ser menor que o número de animais do desenho.
+
+```{r}
+resumo <- animais |>
+  group_by(populacao, tratamento) |>
+  summarise(n_animais = n(),
+            n_ctmax = sum(!is.na(ctmax_C)), ctmax_media_C = mean(ctmax_C, na.rm = TRUE), ctmax_dp_C = sd(ctmax_C, na.rm = TRUE),
+            n_massa = sum(!is.na(massa_g)), massa_media_g = mean(massa_g, na.rm = TRUE), massa_dp_g = sd(massa_g, na.rm = TRUE),
+            .groups = "drop") |>
+  mutate(across(where(is.double), \(x) round(x, 2)))
+resumo
+```
+
+::: {.callout-note}
+Média, DP e n por grupo são a base para comparar resultados entre estudos. Nos **dias 3 a 5** você verá como esses três números viram **tamanhos de efeito** e como combinar vários estudos. Por isso, **registre sempre os três**, com unidade.
+:::
+
+### 7b. A tabela de extração: o formato da planilha do professor visitante
+
+No Dia 3, o professor visitante organiza os dados de cada estudo em **uma linha por comparação** (tratado × controle), com as colunas `study_ID`, `species`, `trait`, `comparison_ID`, `control_mean`, `control_sd`, `control_n`, `treatment_mean`, `treatment_sd` e `treatment_n` (mais moderadores, como `sex` e `body_size`). Vamos escrever o **seu** banco nesse formato. Aqui, uma população = uma comparação (controle × aclimatado a 28 °C).
+
+```{r}
+# FICTÍCIO: espécie e ano precisam ser informados por quem organiza os dados.
+# O formato é Genus_species, como na planilha do professor visitante.
+especie <- "Poecilia_reticulata"
+
+por_grupo <- animais |>
+  group_by(populacao, tratamento) |>
+  summarise(media = mean(ctmax_C, na.rm = TRUE), dp = sd(ctmax_C, na.rm = TRUE),
+            n = sum(!is.na(ctmax_C)), massa = mean(massa_g, na.rm = TRUE), .groups = "drop")
+
+tabela_extracao <- por_grupo |>
+  pivot_wider(names_from = tratamento, values_from = c(media, dp, n, massa)) |>
+  transmute(
+    study_ID       = 1L,                     # um experimento
+    study_year     = 2026L,
+    taxa           = "Fish",
+    species        = especie,
+    trait          = "CTmax",                # unidade: °C (registre no dicionário)
+    population     = populacao,
+    body_size      = round((massa_controle + massa_aclimatado_28C) / 2, 2),   # massa média (g), moderador
+    comparison_ID  = row_number(),           # um controle por comparação (nenhum controle compartilhado)
+    control_mean   = round(media_controle, 2),  control_sd   = round(dp_controle, 2),  control_n   = n_controle,
+    treatment_mean = round(media_aclimatado_28C, 2), treatment_sd = round(dp_aclimatado_28C, 2), treatment_n = n_aclimatado_28C
+  )
+tabela_extracao
+```
+
+::: {.callout-important}
+## Exercício 3b
+1. O `n` da tabela é o número de **animais com CTmax** (`n_ctmax`), e não o número de animais do desenho. 
+Por que isso importa para quem vai usar a tabela? 
+E o `n` de cada grupo é de **unidades experimentais** ou de subamostras? 
+(Lembre do Dia 1: aqui os animais foram mantidos individualmente?)
+2. A planilha do professor visitante tem a coluna `comparison_ID`. Se este experimento tivesse **dois tratamentos** (28 °C e 32 °C) contra **o mesmo controle** em cada população, como ficariam as linhas e o `comparison_ID`? (Dica: o controle se repete, e as duas linhas compartilham o mesmo `comparison_ID`.)
+3. Para comparar este estudo com outros que aclimataram a temperaturas diferentes, falta uma informação: qual? (Dica: a planilha bagunçada não registra a temperatura do **controle**; o professor visitante usa `t1`, `t2` e `delta_t`. O que se perde sem elas?)
+:::
+
+### 7c. (Bônus) Checar a tabela antes de usá-la
+
+Um erro de digitação aqui contamina tudo o que vem depois. Escrevemos, como na Parte 5, **testes** que dizem se a tabela está pronta para o cálculo de tamanhos de efeito.
+
+```{r}
+checar_para_escalc <- function(df) {
+  obrig <- c("study_ID", "species", "comparison_ID",
+             "control_mean", "control_sd", "control_n",
+             "treatment_mean", "treatment_sd", "treatment_n")
+  falta <- setdiff(obrig, names(df))
+  if (length(falta) > 0) {
+    cat("Colunas que faltam:", paste(falta, collapse = ", "), "\n")
+    return(invisible(FALSE))
+  }
+  entradas <- df[c("control_mean", "control_sd", "control_n", "treatment_mean", "treatment_sd", "treatment_n")]
+  testes <- tribble(
+    ~teste,                                         ~passou,
+    "nomes em minúsculas e com _ (exceto os IDs)",  all(str_detect(names(df), "^[a-z][a-z0-9_]*$") | names(df) %in% c("study_ID", "comparison_ID", "es_ID")),
+    "médias, DPs e n são numéricos",                all(map_lgl(entradas, is.numeric)),
+    "nenhum NA nas colunas de entrada",             !anyNA(df[obrig]),
+    "n >= 2 nos dois grupos",                       isTRUE(all(df$control_n >= 2 & df$treatment_n >= 2)),
+    "DP > 0 nos dois grupos",                       isTRUE(all(df$control_sd > 0 & df$treatment_sd > 0)),
+    "espécie no formato Genus_species",             all(str_detect(df$species, "^[A-Z][a-z]+_[a-z]+$")),
+    "mesmo comparison_ID repete o mesmo controle",  all(summarise(group_by(df, comparison_ID),
+                                                                  ok = n_distinct(control_mean, control_sd, control_n) == 1)$ok)
+  )
+  print(testes)
+  if (any(df$control_mean <= 0 | df$treatment_mean <= 0, na.rm = TRUE))
+    cat("AVISO: há médias <= 0; a razão de médias (lnRR) não se aplica a essas linhas.\n")
+  invisible(all(testes$passou))
+}
+
+checar_para_escalc(tabela_extracao)
+```
+
+Para ver os testes **falharem**, estrague a tabela de propósito e rode de novo:
+
+```{r}
+estragada <- tabela_extracao
+estragada$control_sd[1]   <- 0                      # DP igual a zero
+estragada$species[2]      <- "poecilia reticulata"  # formato errado
+estragada$treatment_n[3]  <- NA                     # n ausente
+checar_para_escalc(estragada)
+```
+
+::: {.callout-note}
+## Ponte para o Dia 3 (teste de fumaça, opcional)
+Se `metafor` estiver instalado, a mesma tabela já entra na função que o professor visitante usa para calcular tamanhos de efeito. **Não interprete os números hoje**: é só a prova de que a tabela está no formato certo. Note a escolha: o CTmax está em °C, uma escala **sem zero verdadeiro**, e por isso usamos a diferença padronizada (`"SMD"`), e não a razão de médias (`"ROM"`, que só vale em escala de razão). O Dia 3 explica por quê.
+
+```{r}
+if (requireNamespace("metafor", quietly = TRUE)) {
+  teste <- metafor::escalc(measure = "SMD",
+                           m1i = treatment_mean, sd1i = treatment_sd, n1i = treatment_n,
+                           m2i = control_mean,   sd2i = control_sd,   n2i = control_n,
+                           data = tabela_extracao)
+  teste[, c("population", "yi", "vi")]
+}
+```
+:::
+
+## Parte 8 — Dicionário de dados e README
+
+Sem **dicionário de dados**, ninguém (nem você, daqui a seis meses) sabe o que `massa_qualidade` significa. 
+O dicionário descreve cada variável: nome, descrição, unidade, tipo e valores permitidos.
+
+```{r}
+dicionario <- tribble(
+  ~tabela,      ~variavel,              ~descricao,                                              ~unidade, ~tipo,       ~valores_permitidos,
+  "animais",    "id",                   "Identificador único do animal",                         NA,       "texto",     "A001 a A048",
+  "animais",    "populacao",            "População de origem",                                    NA,       "categoria", "Ribeirão Preto; Pirassununga; Itirapina",
+  "animais",    "tratamento",           "Condição de aclimatação",                                NA,       "categoria", "controle; aclimatado_28C",
+  "animais",    "data_ensaio",          "Data do ensaio de CTmax (ISO 8601)",                     "aaaa-mm-dd", "data",   "2026-03-09 a 2026-03-20",
+  "animais",    "massa_g",              "Massa corporal úmida",                                   "g",      "número",    "1 a 60; vazio = ausente ou inválido",
+  "animais",    "massa_qualidade",      "Situação do valor de massa",                             NA,       "categoria", "ok; ausente; valor_impossivel",
+  "animais",    "ctmax_C",              "Temperatura crítica máxima (perda de equilíbrio), rampa a 0,3 °C/min (fictício)", "°C", "número", "30 a 48; vazio = ausente ou inválido",
+  "animais",    "ctmax_qualidade",      "Situação do valor de CTmax",                             NA,       "categoria", "ok; ausente_animal_morreu; ausente_nao_registrado; valor_impossivel",
+  "animais",    "obs_livre",            "Observação de campo, texto livre",                       NA,       "texto",     "livre",
+  "tentativas", "id",                   "Identificador do animal (chave para a tabela animais)",  NA,       "texto",     "A001 a A048",
+  "tentativas", "tentativa",            "Número da tentativa de natação",                         NA,       "inteiro",   "1; 2; 3",
+  "tentativas", "velocidade_cm_s",      "Velocidade de natação na tentativa",                     "cm/s",   "número",    ">= 0; vazio = ausente",
+  "tentativas", "velocidade_qualidade", "Situação do valor de velocidade",                        NA,       "categoria", "ok; ausente_animal_morreu; ausente_nao_registrado",
+  "tabela_extracao", "study_ID",        "Identificador do estudo (aqui, um experimento)",         NA,       "inteiro",   "1",
+  "tabela_extracao", "study_year",      "Ano do experimento",                                     "aaaa",   "inteiro",   "2026",
+  "tabela_extracao", "taxa",            "Grupo taxonômico amplo",                                 NA,       "categoria", "Fish",
+  "tabela_extracao", "species",         "Espécie, formato Genus_species (fictício)",              NA,       "texto",     "Poecilia_reticulata",
+  "tabela_extracao", "trait",           "Variável medida",                                        NA,       "categoria", "CTmax",
+  "tabela_extracao", "population",      "População de origem (uma comparação por população)",     NA,       "categoria", "Ribeirão Preto; Pirassununga; Itirapina",
+  "tabela_extracao", "body_size",       "Massa corporal média dos dois grupos (moderador)",       "g",      "número",    "> 0",
+  "tabela_extracao", "comparison_ID",   "Identifica a comparação; linhas com o mesmo valor compartilham o controle", NA, "inteiro", "1 a 3",
+  "tabela_extracao", "control_mean",    "Média do CTmax do grupo controle",                       "°C",     "número",    "30 a 48",
+  "tabela_extracao", "control_sd",      "Desvio-padrão do CTmax do grupo controle",               "°C",     "número",    "> 0",
+  "tabela_extracao", "control_n",       "Nº de animais com CTmax no grupo controle",              NA,       "inteiro",   ">= 2",
+  "tabela_extracao", "treatment_mean",  "Média do CTmax do grupo aclimatado a 28 °C",             "°C",     "número",    "30 a 48",
+  "tabela_extracao", "treatment_sd",    "Desvio-padrão do CTmax do grupo aclimatado",             "°C",     "número",    "> 0",
+  "tabela_extracao", "treatment_n",     "Nº de animais com CTmax no grupo aclimatado",            NA,       "inteiro",   ">= 2"
+)
+dicionario
+```
+
+```{r}
+dir.create("saidas_T22", showWarnings = FALSE)
+
+write_csv(animais,    "saidas_T22/animais.csv")
+write_csv(tentativas, "saidas_T22/tentativas_velocidade.csv")
+write_csv(resumo,     "saidas_T22/resumo_por_grupo.csv")
+write_csv(tabela_extracao, "saidas_T22/tabela_extracao.csv")
+write_csv(dicionario, "saidas_T22/dicionario_dados.csv")
+
+readme <- c(
+  "# Experimento de aclimatação em peixes (DADOS FICTÍCIOS, uso didático)",
+  "",
+  paste0("**Criado em:** ", format(Sys.Date()), "  |  **R:** ", R.version.string),
+  "",
+  "## Descrição",
+  "CTmax, massa e velocidade de natação (3 tentativas) de 48 animais, 3 populações x 2 tratamentos (8 por grupo).",
+  "",
+  "## Arquivos",
+  "- `animais.csv`: uma linha por animal.",
+  "- `tentativas_velocidade.csv`: uma linha por tentativa de natação; liga-se a `animais.csv` pela coluna `id`.",
+  "- `resumo_por_grupo.csv`: n, média e desvio-padrão por população x tratamento.",
+  "- `tabela_extracao.csv`: uma linha por comparação (controle x aclimatado), com média, DP e n de cada grupo, no formato usado em meta-análises.",
+  "- `dicionario_dados.csv`: descrição de cada variável (nome, unidade, valores permitidos).",
+  "",
+  "## Processamento",
+  "Os dados foram produzidos a partir de `dados_brutos_bagunca.csv` pelo script `D2_T2_organizacao_dados_reuso.qmd`. O arquivo bruto não foi alterado.",
+  "Valores fora das faixas plausíveis (massa 1-60 g; CTmax 30-48 °C) foram trocados por vazio e marcados em `*_qualidade`; o valor original está no arquivo bruto.",
+  "",
+  "## Valores ausentes",
+  "Vazio = ausente. Os motivos estão nas colunas `*_qualidade`.",
+  "",
+  "## Licença e citação",
+  "Sugestão: CC BY 4.0 (atribuição). Cite como: Sobrenome, N. (ano). Título. Repositório. DOI.",
+  "",
+  "## Contato",
+  "nome@instituicao.br"
+)
+writeLines(readme, "saidas_T22/README.md")
+list.files("saidas_T22")
+```
+
+## Parte 9 — Lista de verificação antes de depositar
+
+| Item | Feito? |
+|---|---|
+| Arquivo bruto preservado e **somente leitura** | |
+| Script de limpeza versionado e rodando do zero | |
+| Uma linha por observação; uma coluna por variável | |
+| Nomes de variáveis sem espaços e sem acentos | |
+| Unidades **em uma só** convenção, registradas no dicionário | |
+| Datas em ISO 8601 | |
+| Ausentes com código único e **motivo** registrado | |
+| Valores suspeitos **sinalizados**, não apagados em silêncio | |
+| Validação automática passando | |
+| Dicionário de dados e README | |
+| Tabela-resumo (n, média, DP) com unidades | |
+| Tabela de extração (uma linha por comparação; média, DP, *n* por grupo) que passa na checagem | |
+| Espécie em `Genus_species`; IDs de estudo e de comparação; controle compartilhado identificado | |
+| Licença definida (por exemplo, CC BY 4.0 ou CC0) | |
+| Depósito em repositório com identificador persistente (DOI): Zenodo, Dryad, figshare, OSF ou repositório institucional | |
+| Código e dados **no mesmo depósito** (ou ligados entre si) | |
+
+::: {.callout-important}
+## Exercício final
+1. Aplique os passos às planilhas do **seu** projeto (ou de um colega): escreva as 10 primeiras linhas do diagnóstico (Exercício 1) e proponha como cada problema será tratado.
+2. Escolha **um** repositório e descubra: ele gera DOI? Aceita dados e código? Que licenças oferece? Há embargo?
+3. Escreva, em duas frases, **como outra pessoa** deveria citar o seu banco de dados.
+:::
+
+## Resumo do tutorial
+
+| Ideia | Consequência prática |
+|---|---|
+| Dado bruto intocável; limpeza em código | Qualquer pessoa pode refazer e auditar |
+| Categorias, datas e números padronizados | Evita erros de agrupamento e de unidade |
+| Sinalizar, não apagar | Decisões ficam visíveis e reversíveis |
+| Tabelas ligadas por chave; uma linha por observação | Análise e reuso simples |
+| Validação como código | O banco "avisa" quando algo dá errado |
+| Dicionário + README + resumo (n, média, DP) | Dados podem ser entendidos e reaproveitados por outras pessoas  |
+| Tabela de extração, uma linha por comparação | Quem sintetiza estudos preenche a planilha sem lhe fazer perguntas |
+
+## Leituras
+
+- Wilson, G. et al. (2017). Good enough practices in scientific computing. *PLoS Computational Biology*, 13, e1005510.
+- Broman, K. W., & Woo, K. H. (2018). Data organization in spreadsheets. *The American Statistician*, 72, 2–10.
+- Wickham, H. (2014). Tidy data. *Journal of Statistical Software*, 59(10), 1–23.
+- Wilkinson, M. D. et al. (2016). The FAIR Guiding Principles for scientific data management and stewardship. *Scientific Data*, 3, 160018.
+- Roche, D. G., Kruuk, L. E. B., Lanfear, R., & Binning, S. A. (2015). Public data archiving in ecology and evolution: how well are we doing? *PLoS Biology*, 13, e1002295.
+- Foo, Y. Z., O'Dea, R. E., Koricheva, J., Nakagawa, S., & Lagisz, M. (2021). A practical guide to question formation, systematic searching and study screening for literature reviews in ecology and evolution. *Methods in Ecology and Evolution*, 12, 1705–1720.
+- Schwanz, L. E. et al. (2022). Best practices for building and curating databases for comparative analyses. *Journal of Experimental Biology*, 225(Suppl_1), jeb243295.
+
+```{r}
+sessionInfo()
+```
